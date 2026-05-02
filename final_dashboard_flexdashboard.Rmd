@@ -1,0 +1,233 @@
+---
+title: "Final Dashboard: Drinking Water Source and Reported Diarrhea"
+author: "Shuyang Liu"
+date: "2026-05-02"
+output: 
+  flexdashboard::flex_dashboard:
+    orientation: columns
+    vertical_layout: fill
+---
+
+```{r setup, message=FALSE, warning=FALSE, echo=FALSE}
+library(flexdashboard)
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(plotly)
+library(scales)
+```
+
+```{r data-cleaning, message=FALSE, warning=FALSE, echo=FALSE}
+# Final Dashboard
+# Topic: Improved Drinking Water Sources and Reported Diarrhea
+
+# Load the dataset
+data <- read_excel("Dataset.xlsx")
+
+# Select and clean variables
+clean_data <- data %>%
+  transmute(
+    water_source = as.character(data[[41]]),
+    water_time = as.character(data[[46]]),
+    diarrhea = as.character(data[[96]])
+  ) %>%
+  mutate(
+    water_source = trimws(water_source),
+    water_time = trimws(water_time),
+    diarrhea = trimws(diarrhea),
+
+    # Create improved vs unimproved drinking water source variable
+    water_source_type = case_when(
+      water_source %in% c(
+        "Public tap/ Standpipe (bono)",
+        "Handpumps/ boreholes",
+        "Piped connection to house (or neighbour’s house)",
+        "Protected spring"
+      ) ~ "Improved Drinking Water Source",
+
+      water_source %in% c(
+        "Unprotected spring",
+        "Surface water (lake, pond, dam, river)",
+        "Water seller"
+      ) ~ "Unimproved Drinking Water Source",
+
+      TRUE ~ NA_character_
+    ),
+
+    # Create binary diarrhea variable
+    diarrhea_binary = case_when(
+      diarrhea == "Yes" ~ 1,
+      diarrhea == "No" ~ 0,
+      TRUE ~ NA_real_
+    ),
+
+    diarrhea_status = case_when(
+      diarrhea == "Yes" ~ "Reported Diarrhea",
+      diarrhea == "No" ~ "No Reported Diarrhea",
+      TRUE ~ NA_character_
+    ),
+
+    # Clean water collection time labels
+    water_time = case_when(
+      water_time == "Water is available on the premise" ~ "Water available on premise",
+      water_time == "Less than 1 hour" ~ "Less than 1 hour",
+      water_time == "1-2hours" ~ "1–2 hours",
+      water_time == "More than 2 hours" ~ "More than 2 hours",
+      TRUE ~ water_time
+    ),
+
+    water_time = factor(
+      water_time,
+      levels = c(
+        "Water available on premise",
+        "Less than 1 hour",
+        "1–2 hours",
+        "More than 2 hours"
+      )
+    )
+  ) %>%
+  filter(
+    !is.na(water_source_type),
+    !is.na(water_time),
+    !is.na(diarrhea_binary)
+  )
+
+# Sample size after cleaning
+sample_size <- nrow(clean_data)
+```
+
+Overview
+=====================================
+
+### Reported Diarrhea by Drinking Water Source Type
+
+```{r bar-chart, message=FALSE, warning=FALSE, echo=FALSE}
+# Prepare data for interactive bar chart
+# Prepare data for interactive bar chart
+bar_data <- clean_data %>%
+  group_by(water_source_type) %>%
+  summarise(
+    total_households = n(),
+    diarrhea_cases = sum(diarrhea_binary == 1),
+    diarrhea_percent = diarrhea_cases / total_households * 100,
+    .groups = "drop"
+  )
+
+# Create bar chart
+bar_plot <- ggplot(
+  bar_data,
+  aes(
+    x = water_source_type,
+    y = diarrhea_percent,
+    fill = water_source_type,
+    text = paste0(
+      "Drinking water source: ", water_source_type,
+      "<br>Total households: ", total_households,
+      "<br>Reported diarrhea cases: ", diarrhea_cases,
+      "<br>Reported diarrhea: ", round(diarrhea_percent, 1), "%"
+    )
+  )
+) +
+  geom_col(width = 0.6) +
+  scale_fill_manual(
+    values = c(
+      "Improved Drinking Water Source" = "#4E79A7",
+      "Unimproved Drinking Water Source" = "#E15759"
+    )
+  ) +
+  labs(
+    title = "Reported Diarrhea by Drinking Water Source Type",
+    x = "Drinking Water Source Type",
+    y = "Households Reporting Diarrhea (%)",
+    fill = "Drinking Water Source Type"
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(x, "%"),
+    limits = c(0, max(bar_data$diarrhea_percent) + 5)
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 15, hjust = 1),
+    legend.position = "bottom"
+  )
+
+interactive_bar_plot <- ggplotly(bar_plot, tooltip = "text")
+
+interactive_bar_plot
+```
+
+**Takeaway:** This interactive bar chart compares the percentage of households reporting diarrhea between improved and unimproved drinking water source groups. Households using unimproved drinking water sources had a higher percentage of reported diarrhea than households using improved drinking water sources.
+
+Water Collection Time
+=====================================
+
+### Reported Diarrhea by Water Collection Time
+
+```{r water-time-chart, message=FALSE, warning=FALSE, echo=FALSE}
+# Prepare data for water collection time chart
+time_data <- clean_data %>%
+  group_by(water_time) %>%
+  summarise(
+    total_households = n(),
+    diarrhea_cases = sum(diarrhea_binary == 1),
+    diarrhea_percent = diarrhea_cases / total_households * 100,
+    .groups = "drop"
+  )
+
+# Create bar chart
+time_plot <- ggplot(
+  time_data,
+  aes(
+    x = water_time,
+    y = diarrhea_percent,
+    text = paste0(
+      "Water collection time: ", water_time,
+      "<br>Total households: ", total_households,
+      "<br>Reported diarrhea cases: ", diarrhea_cases,
+      "<br>Reported diarrhea: ", round(diarrhea_percent, 1), "%"
+    )
+  )
+) +
+  geom_col(width = 0.6) +
+  labs(
+    title = "Reported Diarrhea by Water Collection Time",
+    x = "Water Collection Time",
+    y = "Households Reporting Diarrhea (%)"
+  ) +
+  scale_y_continuous(
+    labels = function(x) paste0(x, "%"),
+    limits = c(0, max(time_data$diarrhea_percent) + 5)
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 20, hjust = 1)
+  )
+
+interactive_time_plot <- ggplotly(time_plot, tooltip = "text")
+
+interactive_time_plot
+```
+
+**Takeaway:** This interactive chart shows the percentage of households reporting diarrhea across water collection time groups. It allows users to compare whether households with longer water collection times had higher reported diarrhea percentages.
+
+Dataset Description
+=====================================
+
+### About the Dataset
+
+This Dataset comes from Emory University RSPH Spring 2026 EPI 598C Capstone course.
+This dashboard uses a household-level dataset examining drinking water source, water collection time, and reported diarrhea.  
+The analytic sample includes `r sample_size` households after data cleaning.  
+The main outcome is reported diarrhea, and the main exposure is drinking water source type.  
+Water collection time was grouped into four categories: water available on premise, less than 1 hour, 1–2 hours, and more than 2 hours.  
+This dashboard explores how reported diarrhea differs by drinking water source type and water collection time.
+
+### Real-world Impact
+
+Understanding the relationship between drinking water access and reported diarrhea can help identify households at higher risk of water-related illness. These findings can support public health planning and interventions focused on improving safe drinking water access.
+
+### Source Code
+
+[View GitHub Repository](https://github.com/Sliu639/DATA555FINAL)
